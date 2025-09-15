@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html>
+<!-- Previous head and style sections remain exactly the same -->
+<head>
+  <meta charset="UTF-8">
+  <!-- Previous styles remain exactly the same -->
+  <style>
+    /* All previous styles remain exactly the same */
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      max-width: 800px;
+      margin: 2rem auto;
+      padding: 0 1rem;
+      background: #f0f4f8;
+    }
+    
+    .container {
+      background: white;
+      padding: 2rem;
+      border-radius: 8px;
+      box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+    }
+    
+    h1 {
+      color: #1a365d;
+      margin-bottom: 1.5rem;
+    }
+    
+    select {
+      padding: 0.5rem;
+      margin-bottom: 1.5rem;
+      width: 100%;
+      max-width: 300px;
+      border: 1px solid #cbd5e0;
+      border-radius: 4px;
+    }
+    
+    .forecast-grid {
+      display: grid;
+      gap: 1rem;
+      grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+    }
+    
+    .location-card {
+      background: #f8fafc;
+      padding: 1rem;
+      border-radius: 6px;
+      border: 1px solid #e2e8f0;
+    }
+    
+    .location-name {
+      font-weight: bold;
+      color: #2d3748;
+      margin-bottom: 1rem;
+      font-size: 1.1rem;
+    }
+    
+    .location-link {
+      color: #2b6cb0;
+      text-decoration: none;
+      display: block;
+    }
+    
+    .location-link:hover {
+      text-decoration: underline;
+      color: #2c5282;
+    }
+    
+    .forecast-day {
+      margin-bottom: 0.75rem;
+      padding-bottom: 0.75rem;
+      border-bottom: 1px solid #e2e8f0;
+    }
+    
+    .forecast-day:last-child {
+      border-bottom: none;
+      margin-bottom: 0;
+      padding-bottom: 0;
+    }
+    
+    .date {
+      display: block;
+      color: #4a5568;
+      font-size: 0.9rem;
+      margin-bottom: 0.25rem;
+    }
+    
+    .temp {
+      font-size: 1.25rem;
+      color: #1a365d;
+    }
+
+    .loading {
+      text-align: center;
+      padding: 2rem;
+      color: #4a5568;
+    }
+
+    .error {
+      color: #c53030;
+      padding: 1rem;
+      background: #fff5f5;
+      border-radius: 4px;
+      margin-bottom: 1rem;
+    }
+  </style>
+</head>
+<body>
+  <!-- Previous HTML structure remains exactly the same -->
+  <div class="container">
+    <h1>NOAA ARRC Weather Low-Temp Tool</h1>
+    
+    <select id="forecastType" onchange="updateDisplay()">
+      <option value="weekend">Weekend Low-Temp</option>
+      <option value="tues-weekend">Tuesday-Wednesday & Weekend Low-Temp</option>
+      <option value="all">Tuesday-Wednesday, Thursday-Friday & Weekend Low-Temp</option>
+    </select>
+
+    <div id="error" class="error" style="display: none;"></div>
+    <div id="forecastGrid" class="forecast-grid">
+      <div class="loading">Loading forecast data...</div>
+    </div>
+  </div>
+
+  <script>
+    // Updated locations array with correct coordinates
+    const locations = [
+      { 
+        name: 'Anchorage',
+        lat: 61.21753000000007,
+        lon: -149.85814999999997
+      },
+      { 
+        name: 'Talkeetna',
+        lat: 62.321920000000034,
+        lon: -150.10483999999997
+      },
+	  { 
+        name: 'Denali',
+        lat: 63.73315000000008,
+        lon: -148.91448999999997
+      },
+      { 
+        name: 'Nenana',
+        lat: 64.55804000000006,
+        lon: -149.09967999999998
+      },
+	  { 
+        name: 'Fairbanks',
+        lat: 64.84527000000003,
+        lon: -147.72212999999996
+      }
+    ];
+
+    // All previous functions remain exactly the same
+    function getNOAALink(location) {
+      return `https://forecast.weather.gov/MapClick.php?lat=${location.lat}&lon=${location.lon}`;
+    }
+
+    async function fetchForecastData(location) {
+      try {
+        const pointResponse = await fetch(
+          `https://api.weather.gov/points/${location.lat},${location.lon}`,
+          {
+            headers: {
+              'User-Agent': '(Alaska Weather Forecast Tool, your-email@example.com)'
+            }
+          }
+        );
+        
+        if (!pointResponse.ok) throw new Error(`Error fetching point data for ${location.name}`);
+        
+        const pointData = await pointResponse.json();
+        const forecastUrl = pointData.properties.forecast;
+        
+        const forecastResponse = await fetch(forecastUrl, {
+          headers: {
+            'User-Agent': '(Alaska Weather Forecast Tool, your-email@example.com)'
+          }
+        });
+        
+        if (!forecastResponse.ok) throw new Error(`Error fetching forecast for ${location.name}`);
+        
+        const forecastData = await forecastResponse.json();
+        return forecastData.properties.periods;
+      } catch (error) {
+        console.error(`Error fetching data for ${location.name}:`, error);
+        throw error;
+      }
+    }
+
+    function formatDate(date) {
+      const options = { 
+        weekday: 'long',
+        month: 'short',
+        day: 'numeric',
+        year: 'numeric'
+      };
+      return new Date(date).toLocaleDateString('en-US', options);
+    }
+
+    function filterForecastPeriods(periods, forecastType) {
+      const today = new Date();
+      const filteredPeriods = periods.filter(period => !period.isDaytime);
+      
+      return filteredPeriods.filter(period => {
+        const periodDate = new Date(period.startTime);
+        const dayOfWeek = periodDate.getDay();
+        
+        switch(forecastType) {
+          case 'weekend':
+            return dayOfWeek === 6 || dayOfWeek === 0;
+          case 'tues-weekend':
+            return dayOfWeek === 2 || dayOfWeek === 3 || dayOfWeek === 6 || dayOfWeek === 0;
+          case 'all':
+            return dayOfWeek >= 2 || dayOfWeek === 0;
+          default:
+            return true;
+        }
+      });
+    }
+
+    function createLocationCard(location, periods, forecastType) {
+      const card = document.createElement('div');
+      card.className = 'location-card';
+      
+      let content = `
+        <div class="location-name">
+          <a href="${getNOAALink(location)}" class="location-link" target="_blank" rel="noopener noreferrer">
+            ${location.name}
+          </a>
+        </div>`;
+      
+      const filteredPeriods = filterForecastPeriods(periods, forecastType);
+      
+      filteredPeriods.forEach(period => {
+        content += `
+          <div class="forecast-day">
+            <span class="date">${formatDate(period.startTime)}</span>
+            <span class="temp">${Math.round(period.temperature)}°F</span>
+          </div>
+        `;
+      });
+      
+      card.innerHTML = content;
+      return card;
+    }
+
+    const weatherData = {};
+
+    async function loadAllForecasts() {
+      const errorDiv = document.getElementById('error');
+      const grid = document.getElementById('forecastGrid');
+      
+      try {
+        errorDiv.style.display = 'none';
+        grid.innerHTML = '<div class="loading">Loading forecast data...</div>';
+        
+        await Promise.all(locations.map(async (location) => {
+          weatherData[location.name] = await fetchForecastData(location);
+        }));
+        
+        updateDisplay();
+      } catch (error) {
+        errorDiv.textContent = 'Error loading forecast data. Please try again later.';
+        errorDiv.style.display = 'block';
+        grid.innerHTML = '';
+      }
+    }
+
+    function updateDisplay() {
+      const forecastType = document.getElementById('forecastType').value;
+      const grid = document.getElementById('forecastGrid');
+      grid.innerHTML = '';
+      
+      locations.forEach(location => {
+        const forecast = weatherData[location.name];
+        if (forecast) {
+          grid.appendChild(createLocationCard(location, forecast, forecastType));
+        }
+      });
+    }
+
+    // Initial load
+    loadAllForecasts();
+  </script>
+</body>
+</html>
